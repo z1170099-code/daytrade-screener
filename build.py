@@ -168,6 +168,7 @@ def main() -> int:
         "rows": rows,
         "bt": json.loads((ROOT / "backtest.json").read_text(encoding="utf-8")) if (ROOT / "backtest.json").exists() else None,
         "hold": json.loads((ROOT / "backtest_hold.json").read_text(encoding="utf-8")) if (ROOT / "backtest_hold.json").exists() else None,
+        "hold_ai": json.loads((ROOT / "backtest_hold_ai.json").read_text(encoding="utf-8")) if (ROOT / "backtest_hold_ai.json").exists() else None,
     }
     html = (ROOT / "template.html").read_text(encoding="utf-8")
     html = html.replace("/*__DATA__*/null", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))

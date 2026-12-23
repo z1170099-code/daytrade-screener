@@ -240,9 +240,17 @@ const DATA = /*__DATA__*/null;
       const r=h.results.find(x=>x.kind==='中期'&&x.name===p.hold&&x.H===H), a=h['all'+H];
       if(!r||!r.n) return '';
       const sig=r.t!=null && Math.abs(r.t)>h.t_bar;
-      return `<div><b>${H}営業日保有</b>　市場平均に勝つ割合 <span class="num">${fmt(r.hit,1)}%</span>（全銘柄では ${fmt(a.hit,1)}%）　コスト後の超過 <span class="num ${cls(r.net)}">${sgn(r.net)}%</span>　t値 <span class="num">${r.t==null?'—':fmt(r.t,2)}</span>　<span class="verdict ${sig?'sig':''}">${sig?'偶然とは言い切れない差':'偶然と区別できない'}</span></div>`;
+      return `<div><b>${H}営業日保有</b>　市場平均に勝つ割合 <span class="num">${fmt(r.hit,1)}%</span>（全銘柄では ${fmt(a.hit,1)}%）　超過 <span class="num ${cls(r.excess)}">${sgn(r.excess)}%</span>（コスト後 <span class="num ${cls(r.net)}">${sgn(r.net)}%</span>）　t値 <span class="num">${r.t==null?'—':fmt(r.t,2)}</span>　<span class="verdict ${sig?'sig':''}">${sig?'偶然とは言い切れない差':'偶然と区別できない'}</span></div>`;
     };
-    el.innerHTML = `<div class="h">過去の成績（${h.period[0].slice(0,4)}年〜。引け後に条件へ当てはまった銘柄を翌営業日の始値で買い、保有期間後の始値で売る。往復コスト${h.cost}%込み。「勝つ割合」は同じ日の全銘柄の平均に勝った割合。t値は±${h.t_bar}を超えないと偶然と区別できません）</div>`+line(5)+line(20);
+    const ai=DATA.hold_ai;
+    const lineAi=H=>{
+      if(!ai) return '';
+      const r=ai.results.find(x=>x.name===p.hold&&x.H===H), a=ai['all'+H];
+      if(!r||!r.n) return '';
+      const sig=r.t!=null && Math.abs(r.t)>ai.t_bar;
+      return `<div><b>別のデータで ${H}営業日保有</b>　TOPIXに勝つ割合 <span class="num">${fmt(r.hit,1)}%</span>（全体 ${fmt(a.hit,1)}%）　TOPIX比の超過 <span class="num ${cls(r.excess)}">${sgn(r.excess)}%</span>（コスト後 <span class="num ${cls(r.net)}">${sgn(r.net)}%</span>）　t値 <span class="num">${r.t==null?'—':fmt(r.t,2)}</span>　<span class="verdict ${sig?'sig':''}">${sig?'偶然とは言い切れない差':'偶然と区別できない'}</span></div>`;
+    };
+    el.innerHTML = `<div class="h">過去の成績（${h.period[0].slice(0,4)}年〜。引け後に条件へ当てはまった銘柄を翌営業日の始値で買い、保有期間後の始値で売る。往復コスト${h.cost}%込み。「勝つ割合」は同じ日の全銘柄の平均に勝った割合。t値は±${h.t_bar}を超えないと偶然と区別できません。「別のデータ」は株価学習AIのもので、2009年〜、その日の売買代金上位500銘柄、毎週判定、TOPIXと比べた結果）</div>`+line(5)+line(20)+lineAi(20)+lineAi(60);
   }
   function renderBt(){
     if(S.mode==='mid') return renderBtMid();
@@ -251,7 +259,7 @@ const DATA = /*__DATA__*/null;
     el.hidden=false;
     const a=bt.all;
     const lines=(BTMAP[S.preset]||[]).map(n=>bt.conditions.find(c=>c.name===n)).filter(Boolean).map(c=>
-      `<div><b>${esc(c.name.replace(/（.*）/,''))}</b>　買い勝率 <span class="num">${fmt(c.win_long,1)}%</span>・売り勝率 <span class="num">${fmt(c.win_short,1)}%</span>　翌日の値幅は同じ日の平均の <span class="num">${fmt(c.range_ratio,2)}</span> 倍　<span style="color:var(--muted)">（${fmt(c.n)}件）</span></div>`);
+      `<div><b>${esc(c.name.replace(/（.*）/,''))}</b>　買い勝率 <span class="num">${fmt(c.win_long,1)}%</span>・売り勝率 <span class="num">${fmt(c.win_short,1)}%</span>　翌日の値幅は同じ日の平均の <span class="num">${fmt(c.range_ratio,2)}</span> 倍　<span style="color:var(--muted)">（コスト0なら 買い ${fmt(c.win_long0,1)}%・売り ${fmt(c.win_short0,1)}%　${fmt(c.n)}件）</span></div>`);
     el.innerHTML = `<div class="h">過去の成績（${bt.period[0].slice(0,4)}年〜、翌日の始値で入り終値で出す、往復コスト${bt.cost}%込み）。条件なしの全体は 買い ${fmt(a.win_long,1)}%・売り ${fmt(a.win_short,1)}%</div>`+lines.join('');
   }
 

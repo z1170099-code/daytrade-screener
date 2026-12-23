@@ -127,6 +127,8 @@ def stats(e: pd.DataFrame, cost: float) -> dict:
         "t_excess": round(float(t), 2) if t == t else None,
         "win_long": round(float((r - cost > 0).mean()) * 100, 1),
         "win_short": round(float((-r - cost > 0).mean()) * 100, 1),
+        "win_long0": round(float((r > 0).mean()) * 100, 1),       # コスト0（寄成→引成で値ずれが小さい場合の上限）
+        "win_short0": round(float((-r > 0).mean()) * 100, 1),
         "net_long": round(float((r - cost).mean()) * 100, 3),
         "net_short": round(float((-r - cost).mean()) * 100, 3),
         "range": round(float(e["nrange"].mean()) * 100, 2),
