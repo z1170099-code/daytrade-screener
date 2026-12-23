@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>デイトレ候補スクリーナー</title>
+<meta name="claude:search" content="日本株のデイトレ候補を、前日までの日足から絞り込む一覧表です。出来高急増、20日高値ブレイク、売られすぎなどの条件を切り替えて、売買代金や日中値幅で並べ替えます。株価アプリや証券会社のスクリーニング画面に近い見た目です。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 配置: 上に要約、次に条件の切り替え、下に一覧。行を開くと前日の水準を出す。 */
+:root{
+  --bg:#f3f5f7; --panel:#ffffff; --ink:#16202a; --muted:#66727e; --line:#dde2e7;
+  --accent:#0b6e6e; --accent-soft:#dff0ee;
+  --up:#c8302b; --down:#1f5fbf; --warn:#a86400; --warn-soft:#fbefd9;
+  --font:"Noto Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif;
+  --mono:"IBM Plex Mono","Consolas",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f151b; --panel:#171f27; --ink:#e6ebf0; --muted:#8c98a4; --line:#2a343e;
+    --accent:#4cc0b6; --accent-soft:#16312f;
+    --up:#ff6b64; --down:#6aa2ff; --warn:#f0b44c; --warn-soft:#33280f;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f151b; --panel:#171f27; --ink:#e6ebf0; --muted:#8c98a4; --line:#2a343e;
+  --accent:#4cc0b6; --accent-soft:#16312f;
+  --up:#ff6b64; --down:#6aa2ff; --warn:#f0b44c; --warn-soft:#33280f;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:14px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)}
+
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px}
+h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.01em;text-wrap:balance}
+.asof{color:var(--muted);font-size:13px}
+.asof b{color:var(--ink);font-weight:500}
+.stale{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);border-radius:6px;padding:8px 12px;font-size:13px}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-size:22px;font-weight:500;line-height:1.3}
+.tile .s{font-size:12px;color:var(--muted)}
+.bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line);margin-top:6px}
+.bar i{display:block;height:100%}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
+.chip{font:inherit;font-size:13px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:5px 12px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .chip[aria-pressed="true"]{color:#06201e}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .chip[aria-pressed="true"]{color:#06201e}}
+.chip:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.note{padding:0 12px 12px;color:var(--muted);font-size:13px;max-width:70ch}
+.bt{margin:0 12px 12px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--bg);font-size:13px;color:var(--ink);display:flex;flex-direction:column;gap:2px}
+.bt .h{font-size:12px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;padding:12px;border-top:1px solid var(--line);align-items:end}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.field input,.field select{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
+.field input[type=number]{width:96px;font-family:var(--mono)}
+.field input[type=search]{width:170px}
+.check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);padding-bottom:5px}
+.count{margin-left:auto;font-size:13px;color:var(--muted);padding-bottom:5px}
+.count b{color:var(--ink);font-weight:500}
+
+.tablebox{overflow-x:auto}
+table{border-collapse:separate;border-spacing:0;width:100%;min-width:880px}
+th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--panel);font-size:12px;font-weight:500;color:var(--muted);cursor:pointer;user-select:none;z-index:1}
+th:hover{color:var(--ink)}
+th.sorted{color:var(--accent)}
+th .arr{font-size:10px;margin-left:2px}
+th.l,td.l{text-align:left}
+td.name{min-width:170px}
+td.name .n{font-weight:500}
+td.name .c{font-size:12px;color:var(--muted)}
+tbody tr.row{cursor:pointer}
+tbody tr.row:hover td{background:var(--accent-soft)}
+tbody tr.open td{background:var(--accent-soft)}
+.star{border:0;background:none;font-size:16px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
+.star[aria-pressed="true"]{color:#d99a00}
+.badges{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-start}
+.b{font-size:11px;border-radius:4px;padding:1px 6px;border:1px solid var(--line);color:var(--muted)}
+.b.hot{border-color:var(--up);color:var(--up)}
+.b.cold{border-color:var(--down);color:var(--down)}
+.b.vol{border-color:var(--accent);color:var(--accent)}
+.score{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
+.score .bg{width:46px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.score .bg i{display:block;height:100%;background:var(--accent)}
+.score span{width:22px;text-align:right}
+td.det{padding:0;background:var(--bg);white-space:normal;text-align:left}
+.detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 24px;padding:14px 16px}
+.detail h3{margin:0 0 4px;font-size:12px;font-weight:500;color:var(--muted)}
+.lv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13px}
+.lv dt{color:var(--muted)} .lv dd{margin:0;text-align:right}
+.detail p{margin:0;font-size:13px;color:var(--muted);max-width:44ch}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+footer{font-size:12px;color:var(--muted);max-width:80ch}
+@media (prefers-reduced-motion:no-preference){ .chip{transition:background .12s,border-color .12s} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>デイトレ候補スクリーナー</h1>
+    <div class="asof">基準日 <b class="num" id="asof"></b>（確定した日足）　取得 <span class="num" id="gen"></span></div>
+  </header>
+  <div class="stale" id="stale" hidden></div>
+
+  <section class="tiles" id="tiles" aria-label="市場の概況"></section>
+
+  <section class="panel" aria-label="絞り込み">
+    <div class="presets" id="presets" role="group" aria-label="見たい条件"></div>
+    <div class="note" id="pnote"></div>
+    <div class="bt" id="pbt"></div>
+    <div class="filters">
+      <label class="field" for="f-tov">売買代金 下限（億円）<input id="f-tov" type="number" min="0" step="5"></label>
+      <label class="field" for="f-intra">日中値幅 下限（％）<input id="f-intra" type="number" min="0" step="0.5"></label>
+      <label class="field" for="f-volx">出来高倍率 下限<input id="f-volx" type="number" min="0" step="0.5"></label>
+      <label class="field" for="f-sector">業種<select id="f-sector"></select></label>
+      <label class="field" for="f-q">検索<input id="f-q" type="search" placeholder="名前またはコード"></label>
+      <label class="check" for="f-star"><input id="f-star" type="checkbox">☆だけ</label>
+      <div class="count" id="count"></div>
+    </div>
+  </section>
+
+  <section class="panel tablebox" aria-label="候補の一覧">
+    <table>
+      <thead><tr id="thead"></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>条件に合う銘柄がありません。下限の数字を下げるか、別の条件を選んでください。</div>
+  </section>
+
+  <footer>
+    前日までの日足から計算した数字です。上がるか下がるかを予想するものではなく、売買をすすめるものでもありません。
+    日中値幅は直近20日の（高値−安値）÷始値の平均、出来高倍率は前日の出来高÷直近20日の平均、
+    動きやすさは売買代金・日中値幅・出来高倍率が一覧の中で何番目かを平均した0〜100の点です。
+    色は日本の株価表示にならい、上昇を赤、下落を青にしています。
+  </footer>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+</script>
+<script>
+(function(){
+  const rows = DATA.rows;
+  const $ = id => document.getElementById(id);
+
+  // ---- 条件（preset）。def は選んだときに下限の欄へ入る値 ----
+  const PRESETS = [
+    {id:'move', label:'動きやすい順', def:{tov:10,intra:0,volx:0}, sort:['score',-1],
+     note:'売買代金が大きく、日中の値幅が広く、出来高が多い順です。方向は見ていないので、上げも下げも混ざります。',
+     test:r=>true},
+    {id:'vol', label:'出来高急増', def:{tov:10,intra:0,volx:2}, sort:['volx',-1],
+     note:'前日の出来高が直近20日の平均の2倍以上。注目が集まった日の銘柄です。',
+     test:r=>r.volx>=2},
+    {id:'brk', label:'20日高値を更新', def:{tov:10,intra:0,volx:1.2}, sort:['volx',-1],
+     note:'前日の終値が、その前の20日間の高値を上回った銘柄です。出来高が増えているものに絞っています。',
+     test:r=>r.brk},
+    {id:'brkdn', label:'20日安値を割った', def:{tov:10,intra:0,volx:1.2}, sort:['volx',-1],
+     note:'前日の終値が、その前の20日間の安値を下回った銘柄です。出来高が増えているものに絞っています。',
+     test:r=>r.brkdn},
+    {id:'dip', label:'売られすぎ', def:{tov:10,intra:0,volx:0}, sort:['rsi',1],
+     note:'RSIが35以下、または25日移動平均より7％以上下にある銘柄です。反発するとは限らず、下げ続けることもあります。',
+     test:r=>r.rsi<=35||r.dev25<=-7},
+    {id:'hot', label:'買われすぎ', def:{tov:10,intra:0,volx:0}, sort:['rsi',-1],
+     note:'RSIが70以上、または25日移動平均より7％以上上にある銘柄です。',
+     test:r=>r.rsi>=70||r.dev25>=7},
+    {id:'gap', label:'寄りのギャップ大', def:{tov:10,intra:0,volx:0}, sort:['gap',-1],
+     note:'前日の始値が、その前日の終値から2％以上離れた銘柄です。ここでのギャップは前日の寄り付きで、今日の寄り付きではありません。',
+     test:r=>Math.abs(r.gap)>=2},
+    {id:'wide', label:'値幅が広い・売買が多い', def:{tov:50,intra:3,volx:0}, sort:['intra',-1],
+     note:'売買代金が50億円以上で、日中値幅の平均が3％以上。値幅を取りやすく、売買も成立しやすい銘柄です。',
+     test:r=>true},
+  ];
+
+  // 過去の成績（backtest.py の結果）。条件の名前との対応
+  const BTMAP = {move:['動きやすさ上位10銘柄'], vol:['出来高急増（2倍以上）'], brk:['20日高値を更新（出来高1.2倍以上）'],
+    brkdn:['20日安値を割った（出来高1.2倍以上）'], dip:['売られすぎ（RSI35以下／25日乖離-7%以下）'],
+    hot:['買われすぎ（RSI70以上／25日乖離+7%以上）'], gap:['寄りのギャップ上（+2%以上）','寄りのギャップ下（-2%以下）'],
+    wide:['値幅が広い・売買が多い（50億円以上・3%以上）']};
+  function renderBt(){
+    const bt=DATA.bt, el=$('pbt');
+    if(!bt){ el.hidden=true; return; }
+    el.hidden=false;
+    const a=bt.all;
+    const lines=(BTMAP[S.preset]||[]).map(n=>bt.conditions.find(c=>c.name===n)).filter(Boolean).map(c=>
+      `<div><b>${esc(c.name.replace(/（.*）/,''))}</b>　買い勝率 <span class="num">${fmt(c.win_long,1)}%</span>・売り勝率 <span class="num">${fmt(c.win_short,1)}%</span>　翌日の値幅は同じ日の平均の <span class="num">${fmt(c.range_ratio,2)}</span> 倍　<span style="color:var(--muted)">（${fmt(c.n)}件）</span></div>`);
+    el.innerHTML = `<div class="h">過去の成績（${bt.period[0].slice(0,4)}年〜、翌日の始値で入り終値で出す、往復コスト${bt.cost}%込み）。条件なしの全体は 買い ${fmt(a.win_long,1)}%・売り ${fmt(a.win_short,1)}%</div>`+lines.join('');
+  }
+
+  const COLS = [
+    {k:'star', label:'', nosort:true},
+    {k:'name', label:'銘柄', l:true},
+    {k:'close', label:'終値'},
+    {k:'chg', label:'前日比'},
+    {k:'volx', label:'出来高倍率'},
+    {k:'tov', label:'売買代金'},
+    {k:'intra', label:'日中値幅'},
+    {k:'rsi', label:'RSI'},
+    {k:'dev25', label:'25日乖離'},
+    {k:'tags', label:'状態', l:true, nosort:true},
+    {k:'spark', label:'30日', nosort:true},
+    {k:'score', label:'動きやすさ'},
+  ];
+
+  // ---- 状態 ----
+  let S = {preset:'move', f:{tov:10,intra:0,volx:0}, sector:'', q:'', starOnly:false, sort:['score',-1], open:null};
+  let stars = new Set();
+  try{ stars = new Set(JSON.parse(localStorage.getItem('dt-stars')||'[]')); }catch(e){}
+  const saveStars = ()=>{ try{ localStorage.setItem('dt-stars', JSON.stringify([...stars])); }catch(e){} };
+  const hot = window.claude && window.claude.hot;
+  const snap = ()=>{ if(hot && hot.snapshot) hot.snapshot(()=>JSON.parse(JSON.stringify(S))); };
+
+  // ---- 表示用の整形 ----
+  const fmt = (x,d=0)=> x.toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const sgn = (x,d=2)=> (x>0?'+':'')+fmt(x,d);
+  const cls = x => x>0?'up':x<0?'down':'';
+  const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  function spark(r){
+    const v=r.spark, w=84, h=26, mn=Math.min(...v), mx=Math.max(...v), sp=(mx-mn)||1;
+    const pts=v.map((y,i)=>[i*(w-4)/(v.length-1)+2, h-3-(y-mn)/sp*(h-6)]);
+    const line=pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    const area=`2,${h-1} ${line} ${w-2},${h-1}`;
+    const up=v[v.length-1]>=v[0], col=up?'var(--up)':'var(--down)', e=pts[pts.length-1];
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polygon points="${area}" fill="${col}" opacity=".12"/><polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="2.2" fill="${col}"/></svg>`;
+  }
+  function tags(r){
+    const t=[];
+    if(r.brk) t.push(['20日高値更新','hot']);
+    if(r.brkdn) t.push(['20日安値割れ','cold']);
+    if(r.volx>=2) t.push(['出来高'+fmt(r.volx,1)+'倍','vol']);
+    if(r.gap>=2) t.push(['ギャップ上','hot']);
+    if(r.gap<=-2) t.push(['ギャップ下','cold']);
+    if(r.rsi<=30) t.push(['売られすぎ','cold']);
+    if(r.rsi>=70) t.push(['買われすぎ','hot']);
+    return t.slice(0,3).map(([a,c])=>`<span class="b ${c}">${a}</span>`).join('');
+  }
+  const typeLabel = r => r.sector==='ETF' ? 'ETF' : r.sector;
+
+  // ---- 絞り込みと並べ替え ----
+  function filtered(){
+    const p = PRESETS.find(x=>x.id===S.preset);
+    const q = S.q.trim().toLowerCase();
+    let a = rows.filter(r=> p.test(r)
+      && r.tov>=S.f.tov && r.intra>=S.f.intra && r.volx>=S.f.volx
+      && (!S.sector || r.sector===S.sector)
+      && (!S.starOnly || stars.has(r.code))
+      && (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)));
+    const [k,dir]=S.sort;
+    a.sort((x,y)=> (x[k]-y[k])*dir || y.score-x.score);
+    return a;
+  }
+
+  // ---- 描画 ----
+  function renderTiles(){
+    const up=rows.filter(r=>r.chg>0).length, dn=rows.filter(r=>r.chg<0).length, n=rows.length;
+    const brk=rows.filter(r=>r.brk).length, brkdn=rows.filter(r=>r.brkdn).length;
+    const vol=rows.filter(r=>r.volx>=2).length;
+    const avg = rows.reduce((s,r)=>s+r.chg,0)/n;
+    $('tiles').innerHTML = `
+      <div class="tile"><div class="k">前日比 上昇／下落</div>
+        <div class="v num"><span class="up">${up}</span> ／ <span class="down">${dn}</span></div>
+        <div class="bar"><i style="width:${up/n*100}%;background:var(--up)"></i><i style="width:${dn/n*100}%;background:var(--down)"></i></div></div>
+      <div class="tile"><div class="k">一覧の平均騰落率</div><div class="v num ${cls(avg)}">${sgn(avg)}%</div><div class="s">${n}銘柄の単純平均</div></div>
+      <div class="tile"><div class="k">20日高値更新／安値割れ</div><div class="v num"><span class="up">${brk}</span> ／ <span class="down">${brkdn}</span></div><div class="s">銘柄数</div></div>
+      <div class="tile"><div class="k">出来高が2倍以上</div><div class="v num">${vol}</div><div class="s">銘柄数</div></div>`;
+  }
+  function renderPresets(){
+    $('presets').innerHTML = PRESETS.map(p=>`<button class="chip" data-p="${p.id}" aria-pressed="${p.id===S.preset}">${p.label}</button>`).join('');
+    $('pnote').textContent = PRESETS.find(x=>x.id===S.preset).note;
+    renderBt();
+  }
+  function renderHead(){
+    $('thead').innerHTML = COLS.map(c=>{
+      const on = S.sort[0]===c.k;
+      const arr = on ? `<span class="arr">${S.sort[1]<0?'▼':'▲'}</span>` : '';
+      return `<th class="${c.l?'l':''} ${on?'sorted':''}" data-k="${c.k}" ${c.nosort?'data-ns="1"':''} ${on?`aria-sort="${S.sort[1]<0?'descending':'ascending'}"`:''}>${c.label}${arr}</th>`;
+    }).join('');
+  }
+  function detail(r){
+    const yen = fmt(r.close*r.intra/100,0);
+    return `<tr class="drow"><td class="det" colspan="${COLS.length}"><div class="detail">
+      <div><h3>前日の水準（円）</h3><dl class="lv num">
+        <dt>高値</dt><dd>${fmt(r.H,1)}</dd><dt>終値</dt><dd>${fmt(r.close,1)}</dd><dt>安値</dt><dd>${fmt(r.L,1)}</dd><dt>前々日終値</dt><dd>${fmt(r.Cp,1)}</dd></dl></div>
+      <div><h3>ピボット（前日の高値・安値・終値から）</h3><dl class="lv num">
+        <dt>R1（上の目安）</dt><dd>${fmt(r.R1,1)}</dd><dt>P（中心）</dt><dd>${fmt(r.P,1)}</dd><dt>S1（下の目安）</dt><dd>${fmt(r.S1,1)}</dd></dl></div>
+      <div><h3>最近の動き</h3><dl class="lv num">
+        <dt>5日騰落</dt><dd class="${cls(r.r5)}">${sgn(r.r5)}%</dd><dt>20日騰落</dt><dd class="${cls(r.r20)}">${sgn(r.r20)}%</dd>
+        <dt>20日高値まで</dt><dd class="${cls(r.tohi)}">${sgn(r.tohi)}%</dd><dt>引け位置（0安値〜100高値）</dt><dd>${fmt(r.closepos*100,0)}</dd></dl></div>
+      <div><h3>日中の値幅</h3><p>直近20日の平均で ${fmt(r.intra,2)}%、いまの株価で約${yen}円です。往復の手数料と、買値と売値の差（スプレッド）を引いた残りが、取れる値幅になります。</p></div>
+    </div></td></tr>`;
+  }
+  function renderBody(){
+    const a = filtered();
+    $('count').innerHTML = `<b>${a.length}</b> / ${rows.length} 銘柄`;
+    $('empty').hidden = a.length>0;
+    $('tbody').innerHTML = a.map(r=>{
+      const open = S.open===r.code;
+      return `<tr class="row ${open?'open':''}" data-code="${r.code}" aria-expanded="${open}">
+        <td><button class="star" data-s="${r.code}" aria-pressed="${stars.has(r.code)}" aria-label="${esc(r.name)}をお気に入りに${stars.has(r.code)?'入れている':'入れる'}">${stars.has(r.code)?'★':'☆'}</button></td>
+        <td class="l name"><div class="n">${esc(r.name)}</div><div class="c num">${r.code}　${esc(typeLabel(r))}</div></td>
+        <td class="num">${fmt(r.close,r.close<1000?1:0)}</td>
+        <td class="num ${cls(r.chg)}">${sgn(r.chg)}%</td>
+        <td class="num">${fmt(r.volx,1)}</td>
+        <td class="num">${fmt(r.tov,r.tov<100?1:0)}億</td>
+        <td class="num">${fmt(r.intra,1)}%</td>
+        <td class="num ${r.rsi<=30?'down':r.rsi>=70?'up':''}">${fmt(r.rsi,0)}</td>
+        <td class="num ${cls(r.dev25)}">${sgn(r.dev25,1)}%</td>
+        <td class="l"><div class="badges">${tags(r)}</div></td>
+        <td>${spark(r)}</td>
+        <td><div class="score"><div class="bg"><i style="width:${r.score}%"></i></div><span class="num">${r.score}</span></div></td>
+      </tr>${open?detail(r):''}`;
+    }).join('');
+  }
+  function syncInputs(){
+    $('f-tov').value=S.f.tov; $('f-intra').value=S.f.intra; $('f-volx').value=S.f.volx;
+    $('f-sector').value=S.sector; $('f-q').value=S.q; $('f-star').checked=S.starOnly;
+  }
+  function render(){ renderPresets(); renderHead(); renderBody(); snap(); }
+
+  // ---- 操作 ----
+  $('presets').addEventListener('click',e=>{
+    const b=e.target.closest('[data-p]'); if(!b) return;
+    const p=PRESETS.find(x=>x.id===b.dataset.p);
+    S.preset=p.id; S.f={...p.def}; S.sort=[...p.sort]; S.open=null;
+    syncInputs(); render();
+  });
+  for(const [id,key] of [['f-tov','tov'],['f-intra','intra'],['f-volx','volx']]){
+    $(id).addEventListener('input',e=>{ S.f[key]=Math.max(0,parseFloat(e.target.value)||0); renderBody(); snap(); });
+  }
+  $('f-sector').addEventListener('change',e=>{ S.sector=e.target.value; renderBody(); snap(); });
+  $('f-q').addEventListener('input',e=>{ S.q=e.target.value; renderBody(); snap(); });
+  $('f-star').addEventListener('change',e=>{ S.starOnly=e.target.checked; renderBody(); snap(); });
+  $('thead').addEventListener('click',e=>{
+    const th=e.target.closest('th'); if(!th||th.dataset.ns) return;
+    const k=th.dataset.k;
+    S.sort = S.sort[0]===k ? [k,-S.sort[1]] : [k, k==='name'?1:-1];
+    render();
+  });
+  $('tbody').addEventListener('click',e=>{
+    const s=e.target.closest('[data-s]');
+    if(s){ const c=s.dataset.s; stars.has(c)?stars.delete(c):stars.add(c); saveStars(); renderBody(); return; }
+    const r=e.target.closest('tr.row'); if(!r) return;
+    S.open = S.open===r.dataset.code ? null : r.dataset.code;
+    renderBody(); snap();
+  });
+
+  // ---- 起動 ----
+  function start(saved){
+    if(saved && saved.preset){ S = Object.assign(S, saved); }
+    $('asof').textContent = DATA.asof;
+    $('gen').textContent = DATA.generated;
+    const sectors=[...new Set(rows.map(r=>r.sector))];
+    $('f-sector').innerHTML = '<option value="">すべて</option>'+sectors.map(s=>`<option>${esc(s)}</option>`).join('');
+    const days = Math.floor((Date.now()-new Date(DATA.asof+'T15:30:00+09:00'))/86400000);
+    if(days>=4){
+      const el=$('stale'); el.hidden=false;
+      el.textContent = `この数字は${days}日前の終値までです。最新にするには、デイトレスクリーナーフォルダの「更新.bat」を実行してください。`;
+    }
+    renderTiles(); syncInputs(); render();
+  }
+  hot && hot.ready ? hot.ready(start) : start(null);
+})();
+</script>
+</body>
+</html>
