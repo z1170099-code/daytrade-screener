@@ -29,7 +29,7 @@ SPARK_DAYS = 30
 def fetch() -> dict[str, pd.DataFrame]:
     tickers = [f"{c}.T" for c, _, _ in UNIVERSE]
     df = yf.download(
-        tickers, period="1y", interval="1d", group_by="ticker",
+        tickers, period="2y", interval="1d", group_by="ticker",
         auto_adjust=False, threads=True, progress=False,
     )
     out = {}
@@ -74,6 +74,10 @@ def metrics(d: pd.DataFrame) -> dict:
     intraday = ((h - l) / o).iloc[-20:].mean()
     P = (H + L + C) / 3
     spark = c.iloc[-SPARK_DAYS:]
+    n = len(c)
+    ma75v = float(c.iloc[-75:].mean())
+    hi252 = float(h.iloc[-252:].max())
+    mom = float(c.iloc[-21] / c.iloc[-251] - 1) * 100 if n >= 251 else None   # 12か月前〜1か月前（直近1か月は除く）
     return {
         "date": d.index[-1].strftime("%Y-%m-%d"),
         "close": round(float(C), 1),
@@ -91,6 +95,13 @@ def metrics(d: pd.DataFrame) -> dict:
         "trend": 1 if ma25 > ma75 else -1,
         "r5": round(float(C / c.iloc[-6] - 1) * 100, 2),
         "r20": round(float(C / c.iloc[-21] - 1) * 100, 2),
+        "r60": round(float(C / c.iloc[-61] - 1) * 100, 2),
+        "mom": round(mom, 2) if mom is not None else None,
+        "near": round((float(C) / hi252 - 1) * 100, 2),
+        "vol60": round(float(c.pct_change().iloc[-60:].std() * np.sqrt(252)) * 100, 1),
+        "dev75": round(float(C / ma75v - 1) * 100, 2),
+        "up_trend": bool(C > ma25 > ma75v),
+        "dn_trend": bool(C < ma25 < ma75v),
         "brk": bool(C > hi20),
         "brkdn": bool(C < lo20),
         "tohi": round(float(C / hi20 - 1) * 100, 2),
@@ -140,6 +151,14 @@ def main() -> int:
     for r, a, b, c in zip(rows, liq, vol, act):
         r["score"] = round(0.4 * a + 0.35 * b + 0.25 * c)
 
+    # 週〜月向けの順位（売買代金10億円以上の銘柄の中での百分位。backtest_hold.py と同じ決め方）
+    liquid = [r for r in rows if r["tov"] >= 10]
+    for key, name in [("r20", "r20p"), ("r60", "r60p"), ("mom", "momp"), ("vol60", "volp")]:
+        s = pd.Series({r["code"]: r[key] for r in liquid if r.get(key) is not None})
+        rk = (s.rank(pct=True) * 100).round(1)
+        for r in rows:
+            r[name] = float(rk[r["code"]]) if r["code"] in rk.index else None
+
     latest = max(r["date"] for r in rows)
     rows = [r for r in rows if r["date"] == latest]   # 売買停止などで古い日付の銘柄は外す
     payload = {
@@ -148,6 +167,7 @@ def main() -> int:
         "n": len(rows),
         "rows": rows,
         "bt": json.loads((ROOT / "backtest.json").read_text(encoding="utf-8")) if (ROOT / "backtest.json").exists() else None,
+        "hold": json.loads((ROOT / "backtest_hold.json").read_text(encoding="utf-8")) if (ROOT / "backtest_hold.json").exists() else None,
     }
     html = (ROOT / "template.html").read_text(encoding="utf-8")
     html = html.replace("/*__DATA__*/null", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>デイトレ候補スクリーナー</title>
-<meta name="claude:search" content="日本株のデイトレ候補を、前日までの日足から絞り込む一覧表です。出来高急増、20日高値ブレイク、売られすぎなどの条件を切り替えて、売買代金や日中値幅で並べ替えます。株価アプリや証券会社のスクリーニング画面に近い見た目です。">
+<title>日本株スクリーナー</title>
+<meta name="claude:search" content="日本株の候補を、前日までの日足から絞り込む一覧表です。デイトレ（日中）と週〜月の2つの見方があります。出来高急増、20日高値ブレイク、売られすぎなどの条件を切り替えて、売買代金や日中値幅で並べ替えます。株価アプリや証券会社のスクリーニング画面に近い見た目です。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -53,6 +53,12 @@ h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.01em;text-wrap:balanc
 .bar i{display:block;height:100%}
 
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.modes{display:flex;border-bottom:1px solid var(--line)}
+.mode{font:inherit;font-size:14px;padding:10px 18px;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
+.mode:hover{color:var(--ink)}
+.mode[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:500}
+.verdict{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 6px;white-space:nowrap}
+.verdict.sig{color:var(--accent);border-color:var(--accent)}
 .presets{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
 .chip{font:inherit;font-size:13px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:5px 12px;cursor:pointer}
 .chip:hover{border-color:var(--accent)}
@@ -65,6 +71,7 @@ h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.01em;text-wrap:balanc
 .bt .h{font-size:12px;color:var(--muted)}
 .filters{display:flex;flex-wrap:wrap;gap:10px 16px;padding:12px;border-top:1px solid var(--line);align-items:end}
 .field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.field[hidden]{display:none}
 .field input,.field select{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
 .field input[type=number]{width:96px;font-family:var(--mono)}
 .field input[type=search]{width:170px}
@@ -111,7 +118,7 @@ footer{font-size:12px;color:var(--muted);max-width:80ch}
 <body>
 <div class="wrap">
   <header>
-    <h1>デイトレ候補スクリーナー</h1>
+    <h1>日本株スクリーナー</h1>
     <div class="asof">基準日 <b class="num" id="asof"></b>（確定した日足）　取得 <span class="num" id="gen"></span></div>
   </header>
   <div class="stale" id="stale" hidden></div>
@@ -119,6 +126,7 @@ footer{font-size:12px;color:var(--muted);max-width:80ch}
   <section class="tiles" id="tiles" aria-label="市場の概況"></section>
 
   <section class="panel" aria-label="絞り込み">
+    <div class="modes" id="modes" role="group" aria-label="見方"></div>
     <div class="presets" id="presets" role="group" aria-label="見たい条件"></div>
     <div class="note" id="pnote"></div>
     <div class="bt" id="pbt"></div>
@@ -141,7 +149,14 @@ footer{font-size:12px;color:var(--muted);max-width:80ch}
     <div class="empty" id="empty" hidden>条件に合う銘柄がありません。下限の数字を下げるか、別の条件を選んでください。</div>
   </section>
 
-  <footer>
+  <footer id="foot-mid" hidden>
+    前日までの日足から計算した数字です。条件に当てはまる銘柄を並べているだけで、今後上がるかどうかを予想するものではなく、売買をすすめるものでもありません。
+    週〜月の条件は2017年以降の日足で検証しましたが、どれも偶然と区別できる差ではありませんでした。
+    12-1か月は「1年前から1か月前までの値上がり率」、変動は直近60日の日々の騰落率のばらつきを年率にしたもの、
+    順位は売買代金10億円以上の銘柄の中での位置です。業績・配当・割安度は入っていません。
+    色は日本の株価表示にならい、上昇を赤、下落を青にしています。
+  </footer>
+  <footer id="foot-day">
     前日までの日足から計算した数字です。上がるか下がるかを予想するものではなく、売買をすすめるものでもありません。
     日中値幅は直近20日の（高値−安値）÷始値の平均、出来高倍率は前日の出来高÷直近20日の平均、
     動きやすさは売買代金・日中値幅・出来高倍率が一覧の中で何番目かを平均した0〜100の点です。
@@ -158,7 +173,7 @@ const DATA = /*__DATA__*/null;
   const $ = id => document.getElementById(id);
 
   // ---- 条件（preset）。def は選んだときに下限の欄へ入る値 ----
-  const PRESETS = [
+  const PRESETS_DAY = [
     {id:'move', label:'動きやすい順', def:{tov:10,intra:0,volx:0}, sort:['score',-1],
      note:'売買代金が大きく、日中の値幅が広く、出来高が多い順です。方向は見ていないので、上げも下げも混ざります。',
      test:r=>true},
@@ -185,12 +200,52 @@ const DATA = /*__DATA__*/null;
      test:r=>true},
   ];
 
+  // 週〜月の見方。hold は backtest_hold.py の条件の名前（先に固定した条件。結果を見てからは変えていない）
+  const PRESETS_MID = [
+    {id:'m-up', label:'上昇トレンド', hold:'上昇トレンド（終値＞25日線＞75日線）', def:{tov:10,intra:0,volx:0}, sort:['r60',-1],
+     note:'終値が25日移動平均の上にあり、25日線が75日線の上にある銘柄です。',
+     test:r=>r.up_trend},
+    {id:'m-dn', label:'下降トレンド', hold:'下降トレンド（終値＜25日線＜75日線）', def:{tov:10,intra:0,volx:0}, sort:['r60',1],
+     note:'終値が25日移動平均の下にあり、25日線が75日線の下にある銘柄です。',
+     test:r=>r.dn_trend},
+    {id:'m-r60', label:'中期の強さ上位', hold:'中期の強さ上位20%（60日騰落）', def:{tov:10,intra:0,volx:0}, sort:['r60',-1],
+     note:'直近60営業日（約3か月）の騰落率が、売買代金10億円以上の銘柄の中で上位20%の銘柄です。',
+     test:r=>r.r60p!=null&&r.r60p>=80},
+    {id:'m-mom', label:'12-1か月モメンタム', hold:'12-1か月モメンタム上位20%', def:{tov:10,intra:0,volx:0}, sort:['mom',-1],
+     note:'1年前から1か月前までの値上がり率が上位20%の銘柄です。直近1か月は含めません（短期の反動を除く、学術研究で使われる定義）。',
+     test:r=>r.momp!=null&&r.momp>=80},
+    {id:'m-near', label:'52週高値の近く', hold:'52週高値の5%以内', def:{tov:10,intra:0,volx:0}, sort:['near',-1],
+     note:'終値が、過去52週（約1年）の高値から5%以内にある銘柄です。',
+     test:r=>r.near>=-5},
+    {id:'m-dip', label:'1か月の売られすぎ', hold:'1か月の売られすぎ（20日騰落 下位20%）', def:{tov:10,intra:0,volx:0}, sort:['r20',1],
+     note:'直近20営業日の騰落率が、売買代金10億円以上の銘柄の中で下位20%の銘柄です。',
+     test:r=>r.r20p!=null&&r.r20p<=20},
+    {id:'m-low', label:'低ボラ', hold:'低ボラ（60日の変動 下位20%）', def:{tov:10,intra:0,volx:0}, sort:['vol60',1],
+     note:'直近60日の値動きのばらつきが、売買代金10億円以上の銘柄の中で小さい下位20%の銘柄です。',
+     test:r=>r.volp!=null&&r.volp<=20},
+  ];
+  const presets = ()=> S.mode==='mid' ? PRESETS_MID : PRESETS_DAY;
+
   // 過去の成績（backtest.py の結果）。条件の名前との対応
   const BTMAP = {move:['動きやすさ上位10銘柄'], vol:['出来高急増（2倍以上）'], brk:['20日高値を更新（出来高1.2倍以上）'],
     brkdn:['20日安値を割った（出来高1.2倍以上）'], dip:['売られすぎ（RSI35以下／25日乖離-7%以下）'],
     hot:['買われすぎ（RSI70以上／25日乖離+7%以上）'], gap:['寄りのギャップ上（+2%以上）','寄りのギャップ下（-2%以下）'],
     wide:['値幅が広い・売買が多い（50億円以上・3%以上）']};
+  function renderBtMid(){
+    const h=DATA.hold, el=$('pbt');
+    if(!h){ el.hidden=true; return; }
+    el.hidden=false;
+    const p=presets().find(x=>x.id===S.preset);
+    const line=H=>{
+      const r=h.results.find(x=>x.kind==='中期'&&x.name===p.hold&&x.H===H), a=h['all'+H];
+      if(!r||!r.n) return '';
+      const sig=r.t!=null && Math.abs(r.t)>h.t_bar;
+      return `<div><b>${H}営業日保有</b>　市場平均に勝つ割合 <span class="num">${fmt(r.hit,1)}%</span>（全銘柄では ${fmt(a.hit,1)}%）　コスト後の超過 <span class="num ${cls(r.net)}">${sgn(r.net)}%</span>　t値 <span class="num">${r.t==null?'—':fmt(r.t,2)}</span>　<span class="verdict ${sig?'sig':''}">${sig?'偶然とは言い切れない差':'偶然と区別できない'}</span></div>`;
+    };
+    el.innerHTML = `<div class="h">過去の成績（${h.period[0].slice(0,4)}年〜。引け後に条件へ当てはまった銘柄を翌営業日の始値で買い、保有期間後の始値で売る。往復コスト${h.cost}%込み。「勝つ割合」は同じ日の全銘柄の平均に勝った割合。t値は±${h.t_bar}を超えないと偶然と区別できません）</div>`+line(5)+line(20);
+  }
   function renderBt(){
+    if(S.mode==='mid') return renderBtMid();
     const bt=DATA.bt, el=$('pbt');
     if(!bt){ el.hidden=true; return; }
     el.hidden=false;
@@ -200,7 +255,7 @@ const DATA = /*__DATA__*/null;
     el.innerHTML = `<div class="h">過去の成績（${bt.period[0].slice(0,4)}年〜、翌日の始値で入り終値で出す、往復コスト${bt.cost}%込み）。条件なしの全体は 買い ${fmt(a.win_long,1)}%・売り ${fmt(a.win_short,1)}%</div>`+lines.join('');
   }
 
-  const COLS = [
+  const COLS_DAY = [
     {k:'star', label:'', nosort:true},
     {k:'name', label:'銘柄', l:true},
     {k:'close', label:'終値'},
@@ -214,9 +269,24 @@ const DATA = /*__DATA__*/null;
     {k:'spark', label:'30日', nosort:true},
     {k:'score', label:'動きやすさ'},
   ];
+  const COLS_MID = [
+    {k:'star', label:'', nosort:true},
+    {k:'name', label:'銘柄', l:true},
+    {k:'close', label:'終値'},
+    {k:'r5', label:'5日'},
+    {k:'r20', label:'20日'},
+    {k:'r60', label:'60日'},
+    {k:'mom', label:'12-1か月'},
+    {k:'near', label:'52週高値比'},
+    {k:'tags', label:'状態', l:true, nosort:true},
+    {k:'vol60', label:'変動（年率）'},
+    {k:'tov', label:'売買代金'},
+    {k:'spark', label:'30日', nosort:true},
+  ];
+  const cols = ()=> S.mode==='mid' ? COLS_MID : COLS_DAY;
 
   // ---- 状態 ----
-  let S = {preset:'move', f:{tov:10,intra:0,volx:0}, sector:'', q:'', starOnly:false, sort:['score',-1], open:null};
+  let S = {mode:'day', preset:'move', f:{tov:10,intra:0,volx:0}, sector:'', q:'', starOnly:false, sort:['score',-1], open:null};
   let stars = new Set();
   try{ stars = new Set(JSON.parse(localStorage.getItem('dt-stars')||'[]')); }catch(e){}
   const saveStars = ()=>{ try{ localStorage.setItem('dt-stars', JSON.stringify([...stars])); }catch(e){} };
@@ -252,7 +322,7 @@ const DATA = /*__DATA__*/null;
 
   // ---- 絞り込みと並べ替え ----
   function filtered(){
-    const p = PRESETS.find(x=>x.id===S.preset);
+    const p = presets().find(x=>x.id===S.preset);
     const q = S.q.trim().toLowerCase();
     let a = rows.filter(r=> p.test(r)
       && r.tov>=S.f.tov && r.intra>=S.f.intra && r.volx>=S.f.volx
@@ -260,7 +330,8 @@ const DATA = /*__DATA__*/null;
       && (!S.starOnly || stars.has(r.code))
       && (!q || r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)));
     const [k,dir]=S.sort;
-    a.sort((x,y)=> (x[k]-y[k])*dir || y.score-x.score);
+    const v=r=> r[k]==null ? (dir<0?-1e9:1e9) : r[k];
+    a.sort((x,y)=> (v(x)-v(y))*dir || y.score-x.score);
     return a;
   }
 
@@ -279,20 +350,56 @@ const DATA = /*__DATA__*/null;
       <div class="tile"><div class="k">出来高が2倍以上</div><div class="v num">${vol}</div><div class="s">銘柄数</div></div>`;
   }
   function renderPresets(){
-    $('presets').innerHTML = PRESETS.map(p=>`<button class="chip" data-p="${p.id}" aria-pressed="${p.id===S.preset}">${p.label}</button>`).join('');
-    $('pnote').textContent = PRESETS.find(x=>x.id===S.preset).note;
+    $('presets').innerHTML = presets().map(p=>`<button class="chip" data-p="${p.id}" aria-pressed="${p.id===S.preset}">${p.label}</button>`).join('');
+    $('pnote').textContent = presets().find(x=>x.id===S.preset).note;
     renderBt();
   }
   function renderHead(){
-    $('thead').innerHTML = COLS.map(c=>{
+    $('thead').innerHTML = cols().map(c=>{
       const on = S.sort[0]===c.k;
       const arr = on ? `<span class="arr">${S.sort[1]<0?'▼':'▲'}</span>` : '';
       return `<th class="${c.l?'l':''} ${on?'sorted':''}" data-k="${c.k}" ${c.nosort?'data-ns="1"':''} ${on?`aria-sort="${S.sort[1]<0?'descending':'ascending'}"`:''}>${c.label}${arr}</th>`;
     }).join('');
   }
+  function midTags(r){
+    const t=[];
+    t.push(r.up_trend?['上昇トレンド','hot']:r.dn_trend?['下降トレンド','cold']:['もみ合い','']);
+    if(r.near>=-5) t.push(['52週高値圏','hot']);
+    if(r.r20p!=null && r.r20p<=20) t.push(['1か月で下位','cold']);
+    return t.slice(0,3).map(([a,c])=>`<span class="b ${c}">${a}</span>`).join('');
+  }
+  function rowMid(r,open){
+    const pct=(x,d=1)=> x==null ? '<td class="num">—</td>' : `<td class="num ${cls(x)}">${sgn(x,d)}%</td>`;
+    return `<tr class="row ${open?'open':''}" data-code="${r.code}" aria-expanded="${open}">
+      <td><button class="star" data-s="${r.code}" aria-pressed="${stars.has(r.code)}" aria-label="${esc(r.name)}をお気に入りに${stars.has(r.code)?'入れている':'入れる'}">${stars.has(r.code)?'★':'☆'}</button></td>
+      <td class="l name"><div class="n">${esc(r.name)}</div><div class="c num">${r.code}　${esc(typeLabel(r))}</div></td>
+      <td class="num">${fmt(r.close,r.close<1000?1:0)}</td>
+      ${pct(r.r5)}${pct(r.r20)}${pct(r.r60)}${pct(r.mom)}${pct(r.near)}
+      <td class="l"><div class="badges">${midTags(r)}</div></td>
+      <td class="num">${fmt(r.vol60,0)}%</td>
+      <td class="num">${fmt(r.tov,r.tov<100?1:0)}億</td>
+      <td>${spark(r)}</td>
+    </tr>${open?detail(r):''}`;
+  }
+  function detailMid(r){
+    const top=x=> x==null ? '—' : '上位'+fmt(Math.max(1,100-x),0)+'%';
+    return `<tr class="drow"><td class="det" colspan="${cols().length}"><div class="detail">
+      <div><h3>移動平均との位置</h3><dl class="lv num">
+        <dt>25日線との差</dt><dd class="${cls(r.dev25)}">${sgn(r.dev25,1)}%</dd><dt>75日線との差</dt><dd class="${cls(r.dev75)}">${sgn(r.dev75,1)}%</dd>
+        <dt>52週高値まで</dt><dd class="${cls(r.near)}">${sgn(r.near,1)}%</dd></dl></div>
+      <div><h3>騰落（％）</h3><dl class="lv num">
+        <dt>5日</dt><dd class="${cls(r.r5)}">${sgn(r.r5)}</dd><dt>20日</dt><dd class="${cls(r.r20)}">${sgn(r.r20)}</dd><dt>60日</dt><dd class="${cls(r.r60)}">${sgn(r.r60)}</dd>
+        <dt>12-1か月</dt><dd class="${cls(r.mom)}">${r.mom==null?'—':sgn(r.mom)}</dd></dl></div>
+      <div><h3>一覧の中での位置（売買代金10億円以上）</h3><dl class="lv num">
+        <dt>60日の騰落</dt><dd>${top(r.r60p)}</dd><dt>12-1か月</dt><dd>${top(r.momp)}</dd>
+        <dt>20日の騰落</dt><dd>${top(r.r20p)}</dd><dt>値動きの大きさ</dt><dd>${top(r.volp)}</dd></dl></div>
+      <div><h3>読み方</h3><p>これは過去の状態の整理です。この状態の銘柄がこの先上がるかどうかは、過去の検証でも確認できていません（上の「過去の成績」を見てください）。</p></div>
+    </div></td></tr>`;
+  }
   function detail(r){
+    if(S.mode==='mid') return detailMid(r);
     const yen = fmt(r.close*r.intra/100,0);
-    return `<tr class="drow"><td class="det" colspan="${COLS.length}"><div class="detail">
+    return `<tr class="drow"><td class="det" colspan="${cols().length}"><div class="detail">
       <div><h3>前日の水準（円）</h3><dl class="lv num">
         <dt>高値</dt><dd>${fmt(r.H,1)}</dd><dt>終値</dt><dd>${fmt(r.close,1)}</dd><dt>安値</dt><dd>${fmt(r.L,1)}</dd><dt>前々日終値</dt><dd>${fmt(r.Cp,1)}</dd></dl></div>
       <div><h3>ピボット（前日の高値・安値・終値から）</h3><dl class="lv num">
@@ -309,6 +416,7 @@ const DATA = /*__DATA__*/null;
     $('empty').hidden = a.length>0;
     $('tbody').innerHTML = a.map(r=>{
       const open = S.open===r.code;
+      if(S.mode==='mid') return rowMid(r,open);
       return `<tr class="row ${open?'open':''}" data-code="${r.code}" aria-expanded="${open}">
         <td><button class="star" data-s="${r.code}" aria-pressed="${stars.has(r.code)}" aria-label="${esc(r.name)}をお気に入りに${stars.has(r.code)?'入れている':'入れる'}">${stars.has(r.code)?'★':'☆'}</button></td>
         <td class="l name"><div class="n">${esc(r.name)}</div><div class="c num">${r.code}　${esc(typeLabel(r))}</div></td>
@@ -327,14 +435,26 @@ const DATA = /*__DATA__*/null;
   }
   function syncInputs(){
     $('f-tov').value=S.f.tov; $('f-intra').value=S.f.intra; $('f-volx').value=S.f.volx;
+    $('f-intra').parentElement.hidden = S.mode==='mid'; $('f-volx').parentElement.hidden = S.mode==='mid';
     $('f-sector').value=S.sector; $('f-q').value=S.q; $('f-star').checked=S.starOnly;
   }
-  function render(){ renderPresets(); renderHead(); renderBody(); snap(); }
+  function renderModes(){
+    $('modes').innerHTML = [['day','デイトレ（日中）'],['mid','週〜月']].map(([k,l])=>`<button class="mode" data-m="${k}" aria-pressed="${S.mode===k}">${l}</button>`).join('');
+    $('foot-day').hidden = S.mode==='mid'; $('foot-mid').hidden = S.mode!=='mid';
+  }
+  function render(){ renderModes(); renderPresets(); renderHead(); renderBody(); snap(); }
 
   // ---- 操作 ----
+  $('modes').addEventListener('click',e=>{
+    const b=e.target.closest('[data-m]'); if(!b||b.dataset.m===S.mode) return;
+    S.mode=b.dataset.m;
+    const p=presets()[0];
+    S.preset=p.id; S.f={...p.def}; S.sort=[...p.sort]; S.open=null;
+    syncInputs(); render();
+  });
   $('presets').addEventListener('click',e=>{
     const b=e.target.closest('[data-p]'); if(!b) return;
-    const p=PRESETS.find(x=>x.id===b.dataset.p);
+    const p=presets().find(x=>x.id===b.dataset.p);
     S.preset=p.id; S.f={...p.def}; S.sort=[...p.sort]; S.open=null;
     syncInputs(); render();
   });
